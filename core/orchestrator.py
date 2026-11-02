@@ -197,7 +197,7 @@ class Orchestrator:
                 print(f"Годных <3 ({len(selected)}), предложение не отправляется.")
 
         print("\n" + "=" * 60)
-        print(f"[{self.name}] Цикл завершён | Проанализировано: {analyzed} | Ошибка получения свечей: {candle_errors} | Buy-сигналов: {len(buy_signals)}, proposals={len(selected)}")
+        print(f"[{self.name}] Цикл завершён | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | Проанализировано: {analyzed} | Ошибка получения свечей: {candle_errors} | Buy-сигналов: {len(buy_signals)}, proposals={len(selected)}")
         print("=" * 60)
         return selected[:3] if len(selected) >= 3 else []
 

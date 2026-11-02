@@ -94,7 +94,19 @@ class MonitoringAgent(BaseAgent):
         self.pending_proposals = []
 
     def _send_decision_result(self, decision: str):
-        print(f"[{self.name}] DEBUG: _send_decision_result called with {decision}, ensuring report sent")
+        """Отправляет отчёт о решении (buy/no) с портфелем в TG и console."""
+        if settings.TEST_MODE:
+            print(f"[{self.name}] TEST_MODE: console report for {decision}")
+            portfolio = self.get_portfolio()
+            pos_count = len(getattr(portfolio, 'positions', []))
+            bal = f"{getattr(portfolio, 'free_cash', 0):,.0f}"
+            print(f"\n=== Портфель после {decision.upper()} ===")
+            print(f"Общая стоимость: {getattr(portfolio, 'total_value', 0):,.2f} ₽")
+            print(f"Свободные деньги: {bal}₽")
+            print(f"Позиций: {pos_count} / {risk_manager.max_open_positions}")
+            if pos_count == 0:
+                print("Открытых позиций нет.")
+            return
         try:
             portfolio = self.get_portfolio()
         except Exception as e:
@@ -135,6 +147,10 @@ class MonitoringAgent(BaseAgent):
         """Отправляет 3 предложения из корзин (ticker, lot_cost, gap%) в Telegram с кнопками buy/no."""
         if settings.TEST_MODE:
             print(f"[{self.name}] TEST_MODE: simulating buy confirmation without TG send")
+            for p in proposals:
+                signal = p[0]
+                exec_result = execution_agent.execute(signal)
+                print(f"  {exec_result.message}")
             self._send_decision_result("buy")
             return True
         if not self.bot or not self.chat_id or not proposals:

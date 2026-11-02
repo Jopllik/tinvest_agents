@@ -1,37 +1,26 @@
 import time
 import sys
-import os
-import msvcrt
+from agents.supervisor import supervisor
+from core.config import settings
 
 if __name__ == "__main__":
-    # Большое приветствие по центру в самом начале (одна надпись, увеличенный шрифт имитацией отступами и рамкой)
-    width = 80
-    greeting = "BotJopTorgoval приветствует тебя!"
-    question = "Начнем работу? (Enter - да / Esc - нет)"
-    print("\n" * 3)
-    print(" " * 5 + "=" * 70)
-    print(" " * 5 + greeting.center(70))
-    print(" " * 5 + "=" * 70)
-    print("\n" + " " * 5 + question.center(70) + "\n")
-    print("Нажмите Enter или Esc...")
-    while True:
-        if msvcrt.kbhit():
-            key = msvcrt.getch()
-            if key == b'\r':  # Enter
-                print("Да, начинаем работу системы...")
-                break
-            elif key == b'\x1b':  # Esc
-                print("Работа отменена, закрываю консоль...")
-                sys.exit(0)
-    from agents.supervisor import supervisor
+    print("\n" + "=" * 80)
+    print("BotJopTorgoval приветствует тебя!".center(80))
+    print("Начнем работу? (Enter - да / N - нет)".center(80))
+    print("=" * 80 + "\n")
+    answer = input("Нажмите Enter (да) или введите N (нет): ").strip().lower()
+    if answer not in ['', 'y', 'yes', 'да', 'д']:
+        print("Работа отменена.")
+        input("Press Enter to close...")
+        sys.exit(0)
     print("\n=== tinvest_agents Local Stage (.exe) ===")
-    print("Human confirmation via TG bot. Auto_execute=False for safety.")
+    print("Human confirmation via TG bot. Auto_execute=True for sandbox test.")
     print("Send /stop in TG to shutdown remotely.\n")
     try:
         while True:
             supervisor.run_full_cycle()
-            print("Cycle completed. Waiting 1 hour per rules...")
-            time.sleep(3600)
+            print("Cycle completed. Waiting 5 min per test...")
+            time.sleep(300)
     except KeyboardInterrupt:
         print("\nStopped by user (Ctrl+C).")
     except Exception as e:

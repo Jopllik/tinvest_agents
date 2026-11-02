@@ -7,6 +7,8 @@ from agents.research_news import ResearchNewsAgent
 from agents.monitoring import monitoring_agent
 from core.execution_agent import TradeSignal, execution_agent
 from agents.monitoring import MonitoringAgent
+import msvcrt
+import time
 
 
 class Supervisor(BaseAgent):
@@ -31,24 +33,35 @@ class Supervisor(BaseAgent):
             print(f"[{self.name}] Ошибка обновления state: {e}")
 
     def get_approval(self, proposals: list) -> bool:
-        """Human-approval для покупок (rules.txt) in console for test."""
+        """Human-approval для покупок (rules.txt) in console for test with Enter/Esc."""
         if not proposals:
             return False
         print(f"[{self.name}] Получено {len(proposals)} proposals для подтверждения в консоли:")
         for i, p in enumerate(proposals, 1):
             signal, name, lot_cost, gap_percent = p[0], p[1], p[2], p[3]
             print(f"{i}. {name} ({lot_cost:.0f}₽ gap={gap_percent:.3f}%)")
-        answer = input("Подтвердить покупку всех (Y/N): ").strip().lower()
-        if answer not in ['y', 'yes', 'да', 'д']:
-            print("Покупки отклонены.")
-            self.state["human_approved"] = False
-            return False
-        for p in proposals:
-            signal = p[0]
-            exec_result = execution_agent.execute(signal)
-            print(f"  {exec_result.message}")
-        self.state["human_approved"] = True
-        return True
+        print("Нажмите Enter - да (покупаем), Esc - нет (15 мин на решение).")
+        start_time = time.time()
+        while True:
+            if msvcrt.kbhit():
+                key = msvcrt.getch()
+                if key == b'\r':  # Enter = buy
+                    print("Да, покупаем предложенные акции...")
+                    for p in proposals:
+                        signal = p[0]
+                        exec_result = execution_agent.execute(signal)
+                        print(f"  {exec_result.message}")
+                    self.state["human_approved"] = True
+                    return True
+                elif key == b'\x1b':  # Esc = no
+                    print("Покупки отклонены.")
+                    self.state["human_approved"] = False
+                    return False
+            if time.time() - start_time > 900:  # 15 min timeout
+                print("Таймаут 15 мин, assume no, покупки отклонены.")
+                self.state["human_approved"] = False
+                return False
+            time.sleep(0.1)
 
     def run_full_cycle(self):
         """Полный цикл: news research -> update state -> risk check -> orchestrator -> final decision + TG if proposals."""
