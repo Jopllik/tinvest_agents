@@ -5,6 +5,7 @@ from uuid import uuid4
 from core.order_manager import place_market_order, OrderResult
 from core.portfolio import get_portfolio
 from core.risk_manager import risk_manager
+from core.risk_models import risk_models
 from core.config import settings
 
 
@@ -74,21 +75,14 @@ class ExecutionAgent:
                 return ExecutionResult(
                     success=False,
                     skipped=True,
-                    message=f"SELL пропущен: нет длинной позиции по {label} (qty={qty})",
+                    message=f"SELL пропущен: нет длинной позиции по {label}",
                     signal_id=signal.signal_id,
                 )
-            if qty < signal.quantity:
-                return ExecutionResult(
-                    success=False,
-                    skipped=True,
-                    message=(
-                        f"SELL пропущен: в портфеле {qty} шт., "
-                        f"а сигнал просит {signal.quantity}"
-                    ),
-                    signal_id=signal.signal_id,
-                )
+            signal.quantity = risk_models.lots_per_position()
+            print(f"[{self.name}] Закрытие позиции {label}: продажа {signal.quantity} лота")
 
         if signal.action == "buy":
+            signal.quantity = risk_models.lots_per_position()
             if qty > 0:
                 return ExecutionResult(
                     success=False,

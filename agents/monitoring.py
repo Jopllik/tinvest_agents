@@ -22,10 +22,6 @@ class MonitoringAgent(BaseAgent):
         if proxy_url:
             apihelper.proxy = proxy_url
             print(f"[{self.name}] Proxy set to {proxy_url}")
-        if settings.TELEGRAM_BOT_TOKEN and self.chat_id:
-            self.bot = telebot.TeleBot(settings.TELEGRAM_BOT_TOKEN)
-            self._register_handlers()
-            print(f"[{self.name}] Telegram bot initialized for chat {self.chat_id}")
 
     def _register_handlers(self):
         @self.bot.callback_query_handler(func=lambda call: True)
@@ -73,7 +69,7 @@ class MonitoringAgent(BaseAgent):
             self.stop_event.set()
             self.bot.stop_polling()
             print(f"[{self.name}] Stop command from TG. Shutting down polling.")
-        print(f"[{self.name}] Telegram handlers registered")
+        return
 
     def _process_buy_approval(self):
         if not self.pending_proposals:
@@ -203,4 +199,3 @@ class MonitoringAgent(BaseAgent):
 
 
 monitoring_agent = MonitoringAgent()
-print(f"[{monitoring_agent.name}] Global instance created with TG bot.")

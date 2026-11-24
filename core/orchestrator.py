@@ -6,6 +6,7 @@ from core.analysis_agent import analysis_agent, AnalysisResult
 from core.execution_agent import execution_agent, TradeSignal
 from core.portfolio import get_portfolio
 from core.instruments import load_shares_from_file
+from core.risk_models import risk_models
 
 
 class Orchestrator:
@@ -16,7 +17,7 @@ class Orchestrator:
 
     def __init__(self):
         self.name = "Orchestrator"
-        self.quantity = 1  # по сколько лотов торговать
+        self.quantity = risk_models.lots_per_position()
 
         # Загружаем отфильтрованный список акций
         shares = load_shares_from_file("filtered_shares.json")
@@ -67,9 +68,9 @@ class Orchestrator:
                 action="sell",
                 figi=pos.figi,
                 ticker=pos.ticker,
-                quantity=1,
+                quantity=risk_models.lots_per_position(),
                 order_value_rub=pos.value,
-                reason="Стоп: цена на 1% ниже цены покупки",
+                reason="Стоп: закрытие позиции, продажа 1 лота",
             )
             exec_result = execution_agent.execute(stop_signal)
             if exec_result.skipped:
@@ -137,7 +138,7 @@ class Orchestrator:
                                     print(f"  SMA-sell blocked: profit {profit:.1%} < +1%")
                                 break
                         if profit_ok:
-                            print(f"  Есть сигнал SELL → передаём в ExecutionAgent")
+                            print("  Закрытие позиции: продажа 1 лота → ExecutionAgent")
                             exec_result = execution_agent.execute(result.signal)
                             if exec_result.skipped:
                                 print(f"  Пропущено: {exec_result.message}")
@@ -192,7 +193,7 @@ class Orchestrator:
                 print("\nПредлагаем max 3 бумаги (по корзинам/strongest):")
                 for s in selected[:3]:
                     print(f"  {s[1]} ({s[2]:.0f}₽ gap={s[3]:.3f}%)")
-                print("Предложение будет отправлено в Telegram MonitoringAgent (buy/no).")
+                print("Подтверждение покупки — в консоли (Enter / Esc).")
             else:
                 print(f"Годных <3 ({len(selected)}), предложение не отправляется.")
 

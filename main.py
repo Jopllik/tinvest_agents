@@ -1,30 +1,41 @@
-import time
 import sys
-from agents.supervisor import supervisor
-from core.config import settings
+import time
+import msvcrt
 
-if __name__ == "__main__":
+
+def ask_start() -> bool:
     print("\n" + "=" * 80)
     print("BotJopTorgoval приветствует тебя!".center(80))
-    print("Начнем работу? (Enter - да / N - нет)".center(80))
+    print("Начнем работу? (Enter — да / Esc — нет)".center(80))
     print("=" * 80 + "\n")
-    answer = input("Нажмите Enter (да) или введите N (нет): ").strip().lower()
-    if answer not in ['', 'y', 'yes', 'да', 'д']:
+    sys.stdout.flush()
+    while True:
+        if msvcrt.kbhit():
+            key = msvcrt.getch()
+            if key in (b"\r", b"\n"):
+                return True
+            if key == b"\x1b":
+                return False
+        time.sleep(0.05)
+
+
+if __name__ == "__main__":
+    if not ask_start():
         print("Работа отменена.")
         input("Press Enter to close...")
         sys.exit(0)
-    print("\n=== tinvest_agents Local Stage (.exe) ===")
-    print("Human confirmation via TG bot. Auto_execute=True for sandbox test.")
-    print("Send /stop in TG to shutdown remotely.\n")
+    print("Работаю...\n")
+    sys.stdout.flush()
+    from agents.supervisor import supervisor
     try:
         while True:
             supervisor.run_full_cycle()
-            print("Cycle completed. Waiting 5 min per test...")
+            print("Цикл завершён. Следующий через 5 мин...")
             time.sleep(300)
     except KeyboardInterrupt:
-        print("\nStopped by user (Ctrl+C).")
+        print("\nОстановлено (Ctrl+C).")
     except Exception as e:
-        print(f"Error: {e}")
+        print(f"Ошибка: {e}")
     finally:
         print("System shutdown.")
         input("Press Enter to close console...")

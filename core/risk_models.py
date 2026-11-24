@@ -12,6 +12,7 @@ class RiskRule:
     stop_loss_percent: float = -0.01
     profit_threshold_for_sell: float = 0.01
     max_buys_per_scan: int = 3
+    position_lots: int = 1
 
 
 class RiskModels:
@@ -41,6 +42,10 @@ class RiskModels:
     def should_stop_loss(self, drop_percent: float) -> bool:
         """-1% stop"""
         return drop_percent <= self.rules.stop_loss_percent
+
+    def lots_per_position(self) -> int:
+        """Позиция компании = 1 лот. Открытие и закрытие — этот лот."""
+        return self.rules.position_lots
 
     def can_buy_scan(self, positions_count: int) -> bool:
         """Сканировать покупки только если ≤4 позиций"""
