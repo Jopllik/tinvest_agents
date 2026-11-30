@@ -22,6 +22,7 @@ class AnalysisResult:
     sma_fast: float
     sma_slow: float
     candles_count: int
+    noise_ratio: float = 0.0
 
 
 class AnalysisAgent:
@@ -62,6 +63,20 @@ class AnalysisAgent:
         if len(prices) < period:
             return None
         return sum(prices[-period:]) / period
+
+    def _noise_ratio(self, candles: List[HistoricCandle]) -> float:
+        window = candles[-26:]
+        ranges = []
+        for candle in window:
+            close = quotation_to_decimal(candle.close)
+            if close <= 0:
+                continue
+            high = quotation_to_decimal(candle.high)
+            low = quotation_to_decimal(candle.low)
+            ranges.append((high - low) / close)
+        if not ranges:
+            return 0.0
+        return sum(ranges) / len(ranges)
 
     def analyze(self, figi: str, quantity: int = 1, order_value_rub: float = 300.0) -> AnalysisResult:
         """
@@ -114,14 +129,16 @@ class AnalysisAgent:
         signal = None
         reason = "Нет сигнала (нет пересечения)"
 
-        min_gap_percent = 0.00005  # 0.005% to have 4-9 signals per rules, not too strict
+        buy_gap_min = 0.0015
+        sell_gap_min = 0.00005
         gap = abs(sma_fast - sma_slow)
         gap_percent = gap / sma_slow if sma_slow > 0 else 0
+        noise_ratio = self._noise_ratio(candles)
         crossed_up = prev_sma_fast <= prev_sma_slow and sma_fast > sma_slow
         crossed_down = prev_sma_fast >= prev_sma_slow and sma_fast < sma_slow
 
-        if (crossed_up or crossed_down) and gap_percent < min_gap_percent:
-            reason = f"Пересечение слишком слабое: разрыв {gap_percent:.4f}% < {min_gap_percent:.4f}%"
+        if crossed_up and gap_percent < buy_gap_min:
+            reason = f"Пересечение слишком слабое для покупки: разрыв {gap_percent * 100:.3f}% < 0.150%"
         elif crossed_up:
             signal = TradeSignal(
                 action="buy",
@@ -131,6 +148,8 @@ class AnalysisAgent:
                 reason=f"Быстрая SMA({self.fast_period}) пересекла медленную SMA({self.slow_period}) снизу вверх"
             )
             reason = signal.reason
+        elif crossed_down and gap_percent < sell_gap_min:
+            reason = f"Пересечение слишком слабое: разрыв {gap_percent * 100:.3f}% < 0.005%"
         elif crossed_down:
             # Only generate sell for owned LONG positions (per user request)
             portfolio = get_portfolio()
@@ -167,7 +186,8 @@ class AnalysisAgent:
             current_price=current_price,
             sma_fast=sma_fast,
             sma_slow=sma_slow,
-            candles_count=len(candles)
+            candles_count=len(candles),
+            noise_ratio=noise_ratio,
         )
 
 

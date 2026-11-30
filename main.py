@@ -30,7 +30,7 @@ if __name__ == "__main__":
     try:
         while True:
             supervisor.run_full_cycle()
-            print("Цикл завершён. Следующий через 5 мин...")
+            print("Следующий через 5 мин...")
             time.sleep(300)
     except KeyboardInterrupt:
         print("\nОстановлено (Ctrl+C).")

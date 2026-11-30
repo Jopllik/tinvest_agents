@@ -9,3 +9,5 @@ test_simulation.log
 build/
 dist/
 *.spec
+data/purchase_prices.json
+data/stop_cooldowns.json

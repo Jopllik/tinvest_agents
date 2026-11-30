@@ -7,6 +7,9 @@ from core.execution_agent import execution_agent, TradeSignal
 from core.portfolio import get_portfolio
 from core.instruments import load_shares_from_file
 from core.risk_models import risk_models
+from core.purchase_prices import get_purchase, recover_from_operations
+from core.trading_calendar import as_moscow_date, trading_days_inclusive
+from core.stop_cooldown import buy_blocked, record_stop
 
 
 class Orchestrator:
@@ -53,32 +56,6 @@ class Orchestrator:
             print(f"Не удалось получить портфель: {e}")
             print("Покупки не ищем: портфель не прочитан.")
             return
-        for pos in portfolio.positions:
-            if pos.quantity <= 0 or pos.average_price <= 0 or pos.current_price <= 0:
-                continue
-            drop = (pos.current_price - pos.average_price) / pos.average_price
-            if drop > -0.01:
-                continue
-            print(
-                f"Стоп −1%: {pos.ticker or pos.name} "
-                f"покупка {pos.average_price:.2f} → сейчас {pos.current_price:.2f} "
-                f"({drop:.2%})"
-            )
-            stop_signal = TradeSignal(
-                action="sell",
-                figi=pos.figi,
-                ticker=pos.ticker,
-                quantity=risk_models.lots_per_position(),
-                order_value_rub=pos.value,
-                reason="Стоп: закрытие позиции, продажа 1 лота",
-            )
-            exec_result = execution_agent.execute(stop_signal)
-            if exec_result.skipped:
-                print(f"  Пропущено: {exec_result.message}")
-            elif exec_result.success:
-                print(f"  Ордер исполнен: {exec_result.order_id}")
-            else:
-                print(f"  Ошибка исполнения: {exec_result.message}")
 
         if positions_count > 4:
             print("Позиций больше 4 — новые покупки не ищем.")
@@ -115,6 +92,12 @@ class Orchestrator:
                         if any(p.figi == figi for p in portfolio.positions):
                             print("  Уже в портфеле — skip")
                             continue
+                        if result.noise_ratio > 0.008:
+                            print(f"  Шум {result.noise_ratio:.2%} > 0.80% — покупка пропущена")
+                            continue
+                        if buy_blocked(figi):
+                            print("  SL по этой компании был менее 5 торговых дней назад — покупка пропущена")
+                            continue
                         lot_cost = getattr(result.signal, 'order_value_rub', approx_price)
                         if lot_cost > portfolio.free_cash or lot_cost > 1000 or lot_cost < 0.01:
                             print(f"  Lot {lot_cost:.0f}₽ — недостаточно средств или вне лимита")
@@ -126,28 +109,8 @@ class Orchestrator:
                             gap_rub = result.sma_fast - result.sma_slow
                         buy_signals.append((result.signal, name, lot_cost, gap_percent, gap_rub, result))
                         print(f"  BUY сигнал собран (gap {gap_percent:.3f}%)")
-                    else:  # sell
-                        profit_ok = False
-                        for pos in portfolio.positions:
-                            if pos.figi == figi:
-                                profit = (pos.current_price - pos.average_price) / pos.average_price
-                                if profit >= 0.01:
-                                    profit_ok = True
-                                    print(f"  +{profit:.1%} profit — SMA-sell OK")
-                                else:
-                                    print(f"  SMA-sell blocked: profit {profit:.1%} < +1%")
-                                break
-                        if profit_ok:
-                            print("  Закрытие позиции: продажа 1 лота → ExecutionAgent")
-                            exec_result = execution_agent.execute(result.signal)
-                            if exec_result.skipped:
-                                print(f"  Пропущено: {exec_result.message}")
-                            elif exec_result.success:
-                                print(f"  Ордер исполнен: {exec_result.order_id}")
-                            else:
-                                print(f"  Ошибка исполнения: {exec_result.message}")
-                        else:
-                            print("  ○ SMA-sell отклонен (нет +1%)")
+                    else:
+                        print("  Сигнал продажи здесь не исполняется: закроется в анализе продажи")
                 else:
                     print(f"  ○ Сигнала нет")
 
@@ -201,6 +164,97 @@ class Orchestrator:
         print(f"[{self.name}] Цикл завершён | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | Проанализировано: {analyzed} | Ошибка получения свечей: {candle_errors} | Buy-сигналов: {len(buy_signals)}, proposals={len(selected)}")
         print("=" * 60)
         return selected[:3] if len(selected) >= 3 else []
+
+    def _sell_lot(self, pos, reason: str):
+        signal = TradeSignal(
+            action="sell",
+            figi=pos.figi,
+            ticker=pos.ticker,
+            quantity=risk_models.lots_per_position(),
+            order_value_rub=pos.value,
+            reason=reason,
+        )
+        try:
+            result = execution_agent.execute(signal)
+        except Exception as e:
+            print(f"  Ошибка продажи {pos.ticker or pos.figi}: {e}")
+            return
+        if result.skipped:
+            print(f"  Пропущено: {result.message}")
+            return False
+        if result.success:
+            print(f"  Ордер исполнен: {result.order_id}")
+            return True
+        print(f"  Ошибка исполнения: {result.message}")
+        return False
+
+    def _purchase(self, pos):
+        purchase = get_purchase(pos.figi)
+        if purchase:
+            return purchase
+        try:
+            recover_from_operations(pos.figi, pos.ticker or "")
+        except Exception as e:
+            print(f"  {pos.ticker or pos.figi}: цена покупки не прочитана ({e})")
+            return None
+        return get_purchase(pos.figi)
+
+    def run_sell_analysis(self):
+        print("\n" + "=" * 60)
+        print(f"[{self.name}] Анализ продажи | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        print("Порядок: SL, затем TP, затем LS")
+        print("=" * 60)
+        try:
+            portfolio = get_portfolio()
+        except Exception as e:
+            print(f"Анализ продажи пропущен: портфель не прочитан ({e})")
+            return
+        longs = [pos for pos in portfolio.positions if pos.quantity > 0]
+        if not longs:
+            print("Позиций 0 — анализ продажи не запускается.")
+            return
+        print(f"Позиций к проверке: {len(longs)}")
+        today = as_moscow_date(datetime.now())
+        sl_count = 0
+        for pos in longs:
+            label = pos.ticker or pos.name or pos.figi
+            purchase = self._purchase(pos)
+            if not purchase or pos.current_price <= 0:
+                print(f"{label}: нет цены покупки или текущей цены — продажа пропущена")
+                continue
+            buy_price, bought_at = purchase
+            change = (pos.current_price - buy_price) / buy_price
+            print(f"{label}: покупка {buy_price:.2f} → сейчас {pos.current_price:.2f} ({change:.2%})")
+            if change <= -0.01:
+                print("  SL: минус 1% или больше — продаём 1 лот")
+                if self._sell_lot(pos, "SL: цена на 1% ниже цены покупки лота"):
+                    record_stop(pos.figi, pos.ticker or "")
+                    sl_count += 1
+                continue
+            if change >= 0.05:
+                print("  TP: плюс 5% или больше — продаём 1 лот без SMA")
+                self._sell_lot(pos, "TP: цена на 5% выше цены покупки лота")
+                continue
+            if change >= 0.02:
+                try:
+                    result = analysis_agent.analyze(pos.figi, quantity=self.quantity, order_value_rub=pos.value)
+                    crossed = bool(result.signal and result.signal.action == "sell")
+                except Exception as e:
+                    print(f"  TP: свечи не прочитаны ({e})")
+                    crossed = False
+                if crossed:
+                    print("  TP: плюс от 2% до 5% и SMA5 пересекла SMA15 вниз — продаём 1 лот")
+                    self._sell_lot(pos, "TP: фиксация прибыли по пересечению SMA")
+                    continue
+                print("  TP: плюс есть, нужного пересечения SMA нет")
+            held_days = trading_days_inclusive(as_moscow_date(bought_at), today)
+            print(f"  LS: торговых дней с покупки, включая день покупки: {held_days}")
+            if held_days >= 7:
+                print("  LS: 7-й торговый день — продаём 1 лот")
+                self._sell_lot(pos, "LS: позиция стоит 7 торговых дней")
+                continue
+            print("  Остаётся в портфеле")
+        return sl_count
 
     def run_loop(self, interval_minutes: int = 15):
         """

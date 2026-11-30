@@ -7,6 +7,7 @@ from t_tech.invest.schemas import PostOrderResponse
 from core.client import invest_client
 from core.risk_manager import risk_manager
 from core.portfolio import get_portfolio
+from core.purchase_prices import money_to_float
 
 @dataclass
 class OrderResult:
@@ -14,6 +15,7 @@ class OrderResult:
     message: str
     order_id: Optional[str] = None
     trading_status: Optional[str] = None   # добавили поле для удобства
+    executed_price: Optional[float] = None
 
 
 def place_market_order(
@@ -95,12 +97,20 @@ def place_market_order(
                 order_type=OrderType.ORDER_TYPE_MARKET,
                 order_id=str(uuid4()),  # обязательно уникальный ID
             )
+            executed_price = money_to_float(response.executed_order_price)
+            if executed_price <= 0 and response.order_id:
+                state = client.orders.get_order_state(
+                    account_id=invest_client.get_account_id(),
+                    order_id=response.order_id,
+                )
+                executed_price = money_to_float(state.executed_order_price)
 
             return OrderResult(
                 success=True,
                 message="Ордер успешно выставлен",
                 order_id=response.order_id,
-                trading_status=status_name
+                trading_status=status_name,
+                executed_price=executed_price if executed_price > 0 else None,
             )
 
     except Exception as e:

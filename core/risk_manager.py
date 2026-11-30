@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Optional
 
+import time
+
 from core.client import invest_client
 from core.config import settings
 from core.risk_models import risk_models
@@ -32,13 +34,22 @@ class RiskManager:
 
     def get_portfolio_value(self) -> float:
         """Текущая стоимость портфеля в рублях"""
-        with invest_client.get_client() as client:
-            portfolio = client.operations.get_portfolio(
-                account_id=invest_client.get_account_id()
-            )
-            # total_amount_portfolio уже в MoneyValue
-            total = portfolio.total_amount_portfolio
-            return float(total.units) + float(total.nano) / 1e9
+        last_error = None
+        for attempt in range(3):
+            try:
+                with invest_client.get_client() as client:
+                    portfolio = client.operations.get_portfolio(
+                        account_id=invest_client.get_account_id()
+                    )
+                    total = portfolio.total_amount_portfolio
+                    return float(total.units) + float(total.nano) / 1e9
+            except Exception as e:
+                last_error = e
+                if attempt == 2:
+                    raise
+                print(f"[RiskManager] GetPortfolio attempt {attempt + 1} failed: {e}")
+                time.sleep(5 * (attempt + 1))
+        raise last_error
 
     def get_open_positions_count(self) -> int:
         """Количество открытых позиций (бумаг)"""
@@ -64,8 +75,14 @@ class RiskManager:
         :param order_value_rub: Сумма ордера в рублях
         :param is_new_position: True, если это открытие новой позиции (а не увеличение существующей)
         """
-        # Capital check per rules.txt
-        if not risk_models.check_capital(self.get_portfolio_value() or self.capital_rub):
+        try:
+            portfolio_value = self.get_portfolio_value()
+        except Exception as e:
+            return RiskCheckResult(
+                allowed=False,
+                reason=f"Портфель не прочитан, ордер не выставлен: {e}",
+            )
+        if not risk_models.check_capital(portfolio_value or self.capital_rub):
             return RiskCheckResult(
                 allowed=False,
                 reason=f"Капитал ниже {self.capital_rub} ₽ (rules.txt)"
@@ -77,8 +94,6 @@ class RiskManager:
                 allowed=False,
                 reason=f"Сумма ордера {order_value_rub:.0f} ₽ превышает лимит {self.max_order_value_rub:.0f} ₽"
             )
-
-        portfolio_value = self.get_portfolio_value()
 
         if portfolio_value <= 0:
             return RiskCheckResult(

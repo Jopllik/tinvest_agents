@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     TELEGRAM_CHAT_ID: str | None = None
     TEST_MODE: bool = False  # simulate human buy without TG for test
     AUTO_EXECUTE: bool = True  # for sandbox test, set False for safety in prod
+    AUTONOMOUS_DAILY_STOP_BAN: bool = False  # поздний этап: 3 SL за день запрещают покупки до завтра
 
     # === Paths ===
     BASE_DIR: Path = Path(__file__).resolve().parent.parent

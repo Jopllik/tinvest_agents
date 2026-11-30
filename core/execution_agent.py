@@ -6,6 +6,7 @@ from core.order_manager import place_market_order, OrderResult
 from core.portfolio import get_portfolio
 from core.risk_manager import risk_manager
 from core.risk_models import risk_models
+from core.purchase_prices import forget, remember
 from core.config import settings
 
 
@@ -121,6 +122,15 @@ class ExecutionAgent:
                 signal_id=signal.signal_id,
                 trading_status=getattr(order_result, "trading_status", None),
             )
+
+        if signal.action == "buy":
+            if order_result.executed_price:
+                remember(signal.figi, label, order_result.executed_price, order_result.order_id or "")
+                print(f"[{self.name}] Цена покупки {label}: {order_result.executed_price:.4f}")
+            else:
+                print(f"[{self.name}] Цена покупки {label} не получена, стоп по ней посчитать нельзя")
+        elif signal.action == "sell":
+            forget(signal.figi)
 
         try:
             portfolio = get_portfolio()
